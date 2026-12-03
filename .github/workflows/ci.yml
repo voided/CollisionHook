@@ -36,6 +36,7 @@ jobs:
     needs: version
     name: sm${{ matrix.sm.label }}-${{ matrix.target.os_name }} (x86 and x64)
     runs-on: ${{ matrix.target.runner }}
+    container: ${{ matrix.target.container }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +47,8 @@ jobs:
             branch: master
         target:
           - os_name: linux
-            runner: ubuntu-22.04
+            runner: ubuntu-latest
+            container: ghcr.io/alliedmodders/build-containers/debian11-clang22:latest
             extension: so
           - os_name: windows
             runner: windows-2022
@@ -68,23 +70,25 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-python@v6
+        if: runner.os == 'Windows'
         with:
           python-version: '3.15'
 
-      - name: Install Linux toolchain
+      - name: Select Linux toolchain
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang g++-multilib
-          echo 'CC=clang' >> "$GITHUB_ENV"
-          echo 'CXX=clang++' >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo 'CC=clang-22' >> "$GITHUB_ENV"
+          echo 'CXX=clang++-22' >> "$GITHUB_ENV"
+          # Debian 11 still maps python to Python 2.
+          ln -sf "$(command -v python3)" /usr/local/bin/python
+          python -c 'from ambuild2 import run'
 
       - name: Fetch public build dependencies
         run: |
           HL2SDK_ROOT="$RUNNER_TEMP/collisionhook-deps"
           echo "HL2SDK_ROOT=$HL2SDK_ROOT" >> "$GITHUB_ENV"
           mkdir -p "$HL2SDK_ROOT"
-          git clone --depth 1 https://github.com/alliedmodders/ambuild "$HL2SDK_ROOT/ambuild"
           git clone --depth 1 --branch 1.12-dev https://github.com/alliedmodders/metamod-source "$HL2SDK_ROOT/metamod-source"
           git clone --depth 1 --branch "$SM_BRANCH" https://github.com/alliedmodders/sourcemod "$HL2SDK_ROOT/sourcemod"
           git -C "$HL2SDK_ROOT/sourcemod" submodule update --init --depth 1 -- \
@@ -94,7 +98,10 @@ jobs:
             git clone --depth 1 --branch "$sdk" https://github.com/alliedmodders/hl2sdk "$HL2SDK_ROOT/hl2sdk-$sdk"
           done
 
-          python -m pip install "$HL2SDK_ROOT/ambuild"
+          if [ "$RUNNER_OS" = Windows ]; then
+            git clone --depth 1 https://github.com/alliedmodders/ambuild "$HL2SDK_ROOT/ambuild"
+            python -m pip install "$HL2SDK_ROOT/ambuild"
+          fi
 
       - name: Build and package
         run: |
@@ -132,6 +139,11 @@ jobs:
           done
           require_file addons/sourcemod/gamedata/collisionhook.txt
           require_file addons/sourcemod/scripting/include/collisionhook.inc
+
+      - name: Verify Linux symbol visibility
+        if: runner.os == 'Linux'
+        run: |
+          python buildbot/verify_linux_symbols.py build/package
 
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
