@@ -106,6 +106,10 @@ class CollisionHookConfig:
             cxx.defines += ["NDEBUG"]
 
         if cxx.like("gcc"):
+            if cxx.target.platform == "linux":
+                if cxx.family != "clang" or cxx.version < "clang-18":
+                    raise ValueError("Linux extensions require Clang 18 or later to hide global new/delete operators.")
+                cxx.cxxflags += ["-fvisibility-global-new-delete=force-hidden"]
             cxx.defines += ["HAVE_STDINT_H", "typeof=__typeof__", "_FILE_OFFSET_BITS=64"]
             cxx.cflags += [
                 "-pipe", "-fno-strict-aliasing", "-Wall", "-Wno-unused",
@@ -170,6 +174,7 @@ else:
         sdk_selection = [name for name in sdk_selection if name in X64_SDKS]
         if not sdk_selection:
             raise ValueError("None of the selected SDKs support x86_64.")
+# SDK discovery clones the compiler flags to build static libraries.
 SdkHelpers.findSdks(builder, sdk_compilers, sdk_selection)
 
 if builder.options.version or not builder.options.disable_auto_versioning:

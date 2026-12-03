@@ -36,7 +36,8 @@ for cxx in Extension.targets:
     else:
         compiler.defines += ["_FILE_OFFSET_BITS=64"]
         compiler.cflags += ["-fPIC", "-Wall", "-Wno-unused-function", "-Wno-unused-const-variable"]
-        compiler.cxxflags += ["-std=c++17", "-Wno-format"]
+        compiler.cxxflags += ["-std=c++17", "-Wno-format",
+                              "-fvisibility-global-new-delete=force-hidden"]
         if Extension.optimize:
             compiler.cflags += ["-O3"]
 
@@ -64,6 +65,11 @@ for target in SdkHelpers.sdk_targets:
             "_snprintf=snprintf", "_vsnprintf=vsnprintf",
         ]
     SdkHelpers.configureCxx(builder, binary, sdk)
+    if compiler.target.platform == "linux" and sdk["linux"].get("uses_system_cxxlib"):
+        # Hidden allocation operators must resolve inside the extension, even
+        # for legacy SDKs whose manifest normally selects shared libstdc++.
+        compiler.linkflags.remove("-lstdc++")
+        compiler.linkflags += ["-static-libstdc++"]
     compiler.cxxincludes += [
         builder.currentSourcePath,
         sm_public,
