@@ -50,18 +50,15 @@ jobs:
             runner: ubuntu-latest
             container: ghcr.io/alliedmodders/build-containers/debian11-clang22:latest
             extension: so
-            python: python3
           - os_name: windows
             runner: windows-2022
             extension: dll
-            python: python
 
     env:
       X86_SDKS: css dods hl2dm sdk2013 tf2 l4d l4d2 csgo
       X64_SDKS: css dods hl2dm tf2
       VERSION: ${{ needs.version.outputs.version }}
       SM_BRANCH: ${{ matrix.sm.branch }}
-      PYTHON: ${{ matrix.target.python }}
 
     defaults:
       run:
@@ -83,7 +80,9 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo 'CC=clang-22' >> "$GITHUB_ENV"
           echo 'CXX=clang++-22' >> "$GITHUB_ENV"
-          "$PYTHON" -c 'from ambuild2 import run'
+          # Debian 11 still maps python to Python 2.
+          ln -sf "$(command -v python3)" /usr/local/bin/python
+          python -c 'from ambuild2 import run'
 
       - name: Fetch public build dependencies
         run: |
@@ -101,14 +100,14 @@ jobs:
 
           if [ "$RUNNER_OS" = Windows ]; then
             git clone --depth 1 https://github.com/alliedmodders/ambuild "$HL2SDK_ROOT/ambuild"
-            "$PYTHON" -m pip install "$HL2SDK_ROOT/ambuild"
+            python -m pip install "$HL2SDK_ROOT/ambuild"
           fi
 
       - name: Build and package
         run: |
           mkdir build
           cd build
-          "$PYTHON" ../configure.py --version="$VERSION" --enable-optimize \
+          python ../configure.py --version="$VERSION" --enable-optimize \
             --targets=x86,x86_64 --sdks=all \
             --hl2sdk-root="$HL2SDK_ROOT" --mms-path="$HL2SDK_ROOT/metamod-source" \
             --sm-path="$HL2SDK_ROOT/sourcemod"
@@ -144,7 +143,7 @@ jobs:
       - name: Verify Linux symbol visibility
         if: runner.os == 'Linux'
         run: |
-          "$PYTHON" buildbot/verify_linux_symbols.py build/package
+          python buildbot/verify_linux_symbols.py build/package
 
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
